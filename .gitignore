@@ -1,0 +1,20 @@
+# Kredensial & data lokal sensitif
+.env
+.env.local
+.env.*.local
+*.cookie
+*.cf_clearance
+*.har
+data/custom-providers.json
+kilo-web-bridge/custom-providers.json
+
+# Dependensi & build
+node_modules/
+dist/
+out/
+*.log
+
+# Cache OS/editor
+.DS_Store
+Thumbs.db
+.vscode/
