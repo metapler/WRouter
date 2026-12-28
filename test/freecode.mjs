@@ -65,16 +65,30 @@ const fake = http.createServer(async (req, res) => {
   if (url.pathname.endsWith("/prompt") && req.method === "POST") {
     let raw = ""
     for await (const c of req) raw += c
-    lastPrompt = { url: req.url, body: JSON.parse(raw), cookie: req.headers.cookie }
+    lastPrompt = { url: req.url, search: url.search, body: JSON.parse(raw), cookie: req.headers.cookie }
+    if (url.search) {
+      return json(400, { error: { message: "prompt query is not allowed", query: url.search } })
+    }
+    if (String(lastPrompt.body.text || "").includes("force-prompt-400")) {
+      return json(400, { error: { message: "prompt rejected by fake freecode" } })
+    }
+    if (String(lastPrompt.body.text || "").length >= 16000) {
+      return json(400, { error: "Enter a request under 16,000 characters.", code: "prompt_too_long" })
+    }
     json(202, { accepted: true, operationId: lastPrompt.body.operationId })
     const reply = lastPrompt.body.fundedModel === "muse-ember" ? "dari-muse" : "dari-free"
+    const useDelta = String(lastPrompt.body.text || "").includes("pakai-delta")
     setTimeout(() => {
       for (const socket of sockets) {
         socket.write(encodeFrame(JSON.stringify({ type: "messages", messages: [], reasoningDelta: "pikir" })))
-        socket.write(encodeFrame(JSON.stringify({
-          type: "messages",
-          messages: [{ id: "msg_reply", type: "assistant", content: [{ type: "text", text: reply }], usage: { input: 11, cacheRead: 5, output: 4 } }],
-        }), 0x82))
+        if (useDelta) {
+          socket.write(encodeFrame(JSON.stringify({ type: "delta", messageId: "msg_reply", part: 0, ordinal: 0, text: reply })))
+        } else {
+          socket.write(encodeFrame(JSON.stringify({
+            type: "messages",
+            messages: [{ id: "msg_reply", type: "assistant", content: [{ type: "text", text: reply }], usage: { input: 11, cacheRead: 5, output: 4 } }],
+          }), 0x82))
+        }
         socket.write(encodeFrame(JSON.stringify({
           type: "status",
           status: { busy: false, taskTurn: { id: `msg_${lastPrompt.body.operationId}`, outcome: "succeeded" } },
@@ -116,8 +130,6 @@ const bridge = await createBridge({
   openferenceToken: "openference-session-test",
   freecodeBaseUrl: fakeBase,
   freecodeSessionToken: "freecode-session-test",
-  pascalCookie: "",
-  pascalProjectId: "",
   customProvidersFile: providersFile,
   log: () => {},
 })
@@ -139,7 +151,8 @@ try {
   const sse = await r.text()
   assert(r.status === 200 && sse.includes("dari-muse") && sse.includes("data: [DONE]"), "model muse-ember diarahkan ke freecode")
   assert(lastPrompt?.body?.fundedModel === "muse-ember", "prompt freecode memakai fundedModel muse-ember")
-  assert(String(lastPrompt?.url || "").includes("adTrial=trial-receipt"), "prompt freecode menyertakan adTrial dari bootstrap")
+  assert(!String(lastPrompt?.search || ""), "prompt freecode dikirim tanpa query view/adTrial")
+  assert(!String(lastPrompt?.url || "").includes("adTrial="), "prompt freecode tidak menyertakan adTrial")
 
   r = await fetch(`${base}/v1/chat/completions`, {
     method: "POST", headers: hdr,
@@ -149,11 +162,63 @@ try {
   assert(r.status === 200 && json.choices?.[0]?.message?.content === "dari-free", "model free non-stream mengembalikan teks asisten")
   assert(lastPrompt?.body?.fundedModel === "free", "prompt freecode memakai fundedModel free")
 
+  r = await fetch(`${base}/v1/chat/completions`, {
+    method: "POST", headers: hdr,
+    body: JSON.stringify({
+      model: "muse-ember",
+      messages: [{ role: "user", content: "pakai tools kilo" }],
+      tools: [{ type: "function", function: { name: "bash", parameters: { type: "object", properties: { command: { type: "string" } } } } }],
+      stream: false,
+    }),
+  })
+  const toolsJson = await r.json()
+  assert(r.status === 200 && toolsJson.choices?.[0]?.message?.content === "dari-muse", "request dengan tools tetap mendapat teks freecode")
+  assert(!String(lastPrompt?.body?.text || "").includes("tools:"), "prompt freecode tidak menempel daftar tools Kilo Code")
+  assert(!String(lastPrompt?.body?.text || "").includes("\"parameters\""), "prompt freecode tidak memuat schema tools")
+
+  const longSystem = "S".repeat(18000)
+  r = await fetch(`${base}/v1/chat/completions`, {
+    method: "POST", headers: hdr,
+    body: JSON.stringify({
+      model: "muse-ember",
+      messages: [
+        { role: "system", content: longSystem },
+        { role: "user", content: "pesan lama yang boleh dibuang jika perlu" },
+        { role: "assistant", content: "jawaban lama" },
+        { role: "user", content: "PERMINTAAN-TERAKHIR-KILO" },
+      ],
+      stream: false,
+    }),
+  })
+  const longJson = await r.json()
+  assert(r.status === 200 && longJson.choices?.[0]?.message?.content === "dari-muse", "prompt panjang Kilo Code tetap diterima freecode")
+  assert(String(lastPrompt?.body?.text || "").length < 16000, "prompt freecode dipotong di bawah 16.000 karakter")
+  assert(String(lastPrompt?.body?.text || "").includes("PERMINTAAN-TERAKHIR-KILO"), "prompt terpotong tetap memuat permintaan user terakhir")
+
+  r = await fetch(`${base}/v1/chat/completions`, {
+    method: "POST", headers: hdr,
+    body: JSON.stringify({ model: "free", messages: [{ role: "user", content: "pakai-delta" }], stream: true }),
+  })
+  const deltaSse = await r.text()
+  assert(r.status === 200 && deltaSse.includes("dari-free") && deltaSse.includes("data: [DONE]"), "frame delta WebSocket diteruskan sebagai teks asisten")
+
+  r = await fetch(`${base}/v1/chat/completions`, {
+    method: "POST", headers: hdr,
+    body: JSON.stringify({ model: "muse-ember", messages: [{ role: "user", content: "force-prompt-400" }], stream: true }),
+  })
+  const failedSse = await r.text()
+  assert(r.status === 200 && failedSse.includes("prompt rejected by fake freecode"), "error prompt 400 menampilkan body JSON, bukan [object Object]")
+  assert(!failedSse.includes("[object Object]"), "error prompt tidak memakai String(object)")
+
+  r = await fetch(`${base}/api/health`, { headers: hdr })
+  assert(r.status === 200, "proses gateway tetap hidup setelah prompt freecode 400")
+
   r = await fetch(`${base}/api/admin/logs`, { headers: hdr })
   const logs = await r.json()
   const done = (logs.entries ?? []).find((entry) => String(entry.message).startsWith("chat done") && entry.route === "freecode" && entry.tokenIn === 11)
   assert(done?.tokenCached === 5 && done?.tokenOut === 4, "log freecode memuat token input/cacheRead/output")
   assert(!JSON.stringify(logs).includes("freecode-session-test"), "log freecode tidak membocorkan session token")
+  assert(JSON.stringify(logs).includes("prompt rejected by fake freecode"), "log freecode menyimpan pesan error JSON")
 } finally {
   await bridge.stop()
   for (const socket of sockets) socket.destroy()

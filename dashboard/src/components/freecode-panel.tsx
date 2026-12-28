@@ -75,7 +75,7 @@ export function FreecodePanel({
         <div>
           <CardTitle>freecode.sh session</CardTitle>
           <CardDescription>
-            Paste the freecode.sh session cookie, then test and save it. Clients call these models as free and muse-ember.
+            Paste the freecode.sh session cookie, then test and save it. Use free and muse-ember for short chat, not as a Kilo Code agent. Tool calls are not supported, and prompts over 16,000 characters are truncated.
           </CardDescription>
         </div>
         <Badge variant={state === "valid" ? "default" : state === "checking" ? "secondary" : "destructive"}>

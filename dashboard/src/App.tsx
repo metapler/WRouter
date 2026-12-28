@@ -4,7 +4,6 @@ import { toast } from "sonner"
 import { AuthPanel } from "@/components/auth-panel"
 import { ChatBotCatalog } from "@/components/chatbot-catalog"
 import { FreecodePanel, type FreecodeAuthStatus } from "@/components/freecode-panel"
-import { PascalPanel, type PascalAuthStatus } from "@/components/pascal-panel"
 import { LoginForm } from "@/components/login-form"
 import { LogsPanel } from "@/components/logs-panel"
 import { OverviewPanel } from "@/components/overview-panel"
@@ -42,7 +41,6 @@ export default function App() {
   const [searchOpen, setSearchOpen] = useState(false)
   const [auth, setAuth] = useState<AuthStatus | null>(null)
   const [freecodeAuth, setFreecodeAuth] = useState<FreecodeAuthStatus | null>(null)
-  const [pascalAuth, setPascalAuth] = useState<PascalAuthStatus | null>(null)
   const [usage, setUsage] = useState<UsagePayload | null>(null)
   const [usageError, setUsageError] = useState("")
   const [keyPreview, setKeyPreview] = useState("")
@@ -59,7 +57,6 @@ export default function App() {
     setLoginError(message)
     setAuth(null)
     setFreecodeAuth(null)
-    setPascalAuth(null)
     setLoadPending(false)
     setLoadError("")
     setLockOpen(false)
@@ -76,10 +73,6 @@ export default function App() {
 
   const loadFreecodeAuth = useCallback(async () => {
     setFreecodeAuth(await api<FreecodeAuthStatus>("/api/admin/freecode/auth"))
-  }, [])
-
-  const loadPascalAuth = useCallback(async () => {
-    setPascalAuth(await api<PascalAuthStatus>("/api/admin/pascal/auth"))
   }, [])
 
   const loadUsage = useCallback(async (force = false) => {
@@ -118,7 +111,6 @@ export default function App() {
     const jobs: Array<[string, () => Promise<void>]> = [
       ["Openference status", loadAuth],
       ["freecode status", loadFreecodeAuth],
-      ["Pascal status", loadPascalAuth],
       ["API key", loadKeys],
       ["providers", loadProviders],
       ["models", loadModels],
@@ -140,7 +132,7 @@ export default function App() {
         : "",
     )
     setLoadPending(false)
-  }, [loadAuth, loadFreecodeAuth, loadPascalAuth, loadKeys, loadLogs, loadModels, loadProviders, loadUsage])
+  }, [loadAuth, loadFreecodeAuth, loadKeys, loadLogs, loadModels, loadProviders, loadUsage])
 
   useEffect(() => {
     if (!authed) return
@@ -214,7 +206,6 @@ export default function App() {
             currentKey={getToken()}
             openferenceAuth={auth}
             freecodeAuth={freecodeAuth}
-            pascalAuth={pascalAuth}
             authPending={loadPending}
             providerCount={providers.length}
             errorCount={errorCount}
@@ -251,7 +242,6 @@ export default function App() {
             <ChatBotCatalog
               openferenceAuth={auth}
               freecodeAuth={freecodeAuth}
-              pascalAuth={pascalAuth}
               authPending={loadPending}
               onOpen={setView}
             />
@@ -277,9 +267,6 @@ export default function App() {
           ) : null}
           {view === "freecode" ? (
             <FreecodePanel auth={freecodeAuth} authPending={loadPending} onReload={loadFreecodeAuth} />
-          ) : null}
-          {view === "pascal" ? (
-            <PascalPanel auth={pascalAuth} authPending={loadPending} onReload={loadPascalAuth} />
           ) : null}
           {view === "direct" ? (
             <ProvidersPanel

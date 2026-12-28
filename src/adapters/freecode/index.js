@@ -1,6 +1,7 @@
 /**
  * Adapter freecode.sh berdasarkan HAR:
- * cookie __Secure-freecode.session_token, project + prompt, event WebSocket.
+ * cookie __Secure-freecode.session_token, project + prompt tanpa query,
+ * event WebSocket teks/biner. Iklan UI tidak ikut ke jalur gateway.
  */
 import crypto from "node:crypto"
 import { envPaths, readEnvFile, writeEnvFile } from "../../util/env.js"
@@ -11,6 +12,8 @@ const STATIC_MODELS = [
   { id: "free", name: "DeepSeek 4.1 Flash 12-14" },
   { id: "muse-ember", name: "Muse Ember 1.1" },
 ]
+const PROMPT_LIMIT = 15999
+const TRUNCATION_NOTE = "[earlier context truncated]"
 
 function messageText(content) {
   if (typeof content === "string") return content
@@ -21,28 +24,88 @@ function messageText(content) {
   return JSON.stringify(content)
 }
 
-export function messagesToPrompt(messages, tools) {
+function promptEntries(messages) {
   const list = Array.isArray(messages) ? messages : []
-  const lines = []
+  const entries = []
   for (const message of list) {
     const role = message?.role || "user"
     const text = messageText(message?.content)
     if (!text && role !== "assistant") continue
-    lines.push(`${role}: ${text}`)
+    entries.push({ role, line: `${role}: ${text}` })
   }
-  if (Array.isArray(tools) && tools.length > 0) {
-    lines.push(`tools: ${JSON.stringify(tools)}`)
+  return entries
+}
+
+export function messagesToPrompt(messages) {
+  const entries = promptEntries(messages)
+  if (entries.length === 0) return " "
+  const full = entries.map((entry) => entry.line).join("\n\n")
+  if (full.length <= PROMPT_LIMIT) return full
+
+  let lastUserIdx = -1
+  for (let i = entries.length - 1; i >= 0; i--) {
+    if (entries[i].role === "user") {
+      lastUserIdx = i
+      break
+    }
   }
-  return lines.join("\n\n") || " "
+  if (lastUserIdx < 0) lastUserIdx = entries.length - 1
+
+  let lastLine = entries[lastUserIdx].line
+  if (lastLine.length > PROMPT_LIMIT) return lastLine.slice(0, PROMPT_LIMIT)
+
+  const before = []
+  const after = []
+  let used = lastLine.length
+
+  for (let i = lastUserIdx + 1; i < entries.length; i++) {
+    const extra = entries[i].line.length + 2
+    if (used + extra > PROMPT_LIMIT) break
+    after.push(entries[i].line)
+    used += extra
+  }
+
+  for (let i = lastUserIdx - 1; i >= 0; i--) {
+    const extra = entries[i].line.length + 2
+    if (used + extra <= PROMPT_LIMIT) {
+      before.unshift(entries[i].line)
+      used += extra
+      continue
+    }
+    const remain = PROMPT_LIMIT - used - 2
+    if (remain >= 80) {
+      before.unshift(`${entries[i].line.slice(0, remain - 1)}…`)
+    }
+    break
+  }
+
+  let result = [...before, lastLine, ...after].join("\n\n")
+  if (before.length < lastUserIdx && result.length + TRUNCATION_NOTE.length + 2 <= PROMPT_LIMIT) {
+    result = `${TRUNCATION_NOTE}\n\n${result}`
+  }
+  return result.length <= PROMPT_LIMIT ? result : result.slice(0, PROMPT_LIMIT)
 }
 
 function assistantText(message) {
   if (!message) return ""
   if (typeof message.text === "string" && message.text) return message.text
   if (Array.isArray(message.content)) {
-    return message.content.map((part) => part?.text ?? "").join("")
+    return message.content
+      .filter((part) => !part?.type || part.type === "text")
+      .map((part) => part?.text ?? "")
+      .join("")
   }
   return ""
+}
+
+function errorDetail(value) {
+  if (value == null) return ""
+  if (typeof value === "string") return value.slice(0, 300)
+  try {
+    return JSON.stringify(value).slice(0, 300)
+  } catch {
+    return String(value).slice(0, 300)
+  }
 }
 
 function sseChunk(res, model, delta, extra = {}, trace = null) {
@@ -106,7 +169,7 @@ export function createFreecodeAdapter(config) {
       let json
       try { json = text ? JSON.parse(text) : null } catch { json = text }
       if (!res.ok) {
-        const err = new Error(`freecode ${pathname} -> HTTP ${res.status}: ${String(json).slice(0, 300)}`)
+        const err = new Error(`freecode ${pathname} -> HTTP ${res.status}: ${errorDetail(json)}`)
         err.status = res.status
         throw err
       }
@@ -123,7 +186,7 @@ export function createFreecodeAdapter(config) {
       let json
       try { json = text ? JSON.parse(text) : null } catch { json = text }
       if (!res.ok) {
-        const err = new Error(`freecode ${pathname} -> HTTP ${res.status}: ${String(json).slice(0, 300)}`)
+        const err = new Error(`freecode ${pathname} -> HTTP ${res.status}: ${errorDetail(json)}`)
         err.status = res.status
         throw err
       }
@@ -259,16 +322,15 @@ export function createFreecodeAdapter(config) {
         return res.end(JSON.stringify({ error: "freecode_not_configured", message: "FREECODE_SESSION_TOKEN is not set" }))
       }
       const model = this.resolveModel(body?.model)
-      const prompt = messagesToPrompt(body?.messages, body?.tools)
+      const prompt = messagesToPrompt(body?.messages)
+      const rawPromptLength = promptEntries(body?.messages).map((entry) => entry.line).join("\n\n").length
       const stream = body?.stream !== false
       const operationId = crypto.randomUUID()
       const projectId = crypto.randomUUID()
-      const viewId = crypto.randomUUID()
       const started = Date.now()
       chatLog(req, "info", `upstream start · freecode bootstrap · model=${model}`, { route: "freecode" })
-      let bootstrap
       try {
-        bootstrap = await this._getJson("/api/workspace/bootstrap")
+        await this._getJson("/api/workspace/bootstrap")
         chatLog(req, "info", "upstream step · freecode bootstrap ok")
         await this._postJson("/api/workspace/projects", {
           readablePreviewHost: true,
@@ -322,7 +384,13 @@ export function createFreecodeAdapter(config) {
           collected._lastReasoningLen = collected.reasoning.length
           if (delta) sseChunk(res, model, { reasoning_content: delta }, {}, req.chatTrace)
         }
+        if (collected._lastTextLen !== collected.text.length) {
+          const delta = collected.text.slice(collected._lastTextLen || 0)
+          collected._lastTextLen = collected.text.length
+          if (delta) sseChunk(res, model, { content: delta }, {}, req.chatTrace)
+        }
       })
+      finishWait.catch(() => {})
 
       req.on("close", () => {
         try { socket.close() } catch { /* ignore */ }
@@ -339,11 +407,11 @@ export function createFreecodeAdapter(config) {
       }
 
       try {
-        const receipt = bootstrap?.firstTaskAds?.receipt
-        const query = new URLSearchParams({ view: viewId })
-        if (receipt) query.set("adTrial", receipt)
+        if (rawPromptLength > prompt.length) {
+          chatLog(req, "info", `upstream step · freecode prompt truncated · ${rawPromptLength} -> ${prompt.length}`)
+        }
         chatLog(req, "info", `upstream step · freecode prompt · fundedModel=${model}`)
-        await this._postJson(`/api/workspace/projects/${projectId}/prompt?${query}`, {
+        await this._postJson(`/api/workspace/projects/${projectId}/prompt`, {
           plugins: JSON.stringify({ enabled: [], custom: [] }),
           text: prompt,
           operationId,
@@ -356,8 +424,12 @@ export function createFreecodeAdapter(config) {
         chatLog(req, "error", `upstream error · freecode prompt · ${clipError(err.message)}`, {
           error: clipError(err.message),
         })
+        finishWait.cancel?.()
       } finally {
         try { socket.close() } catch { /* ignore */ }
+        await finishWait.catch((waitErr) => {
+          if (!collected.error && !collected.text) collected.error = waitErr.message
+        })
       }
 
       applyUsage(req.chatTrace, collected.usage)
@@ -401,7 +473,8 @@ export function createFreecodeAdapter(config) {
         return res.end(payload)
       }
 
-      if (collected.text) sseChunk(res, model, { content: collected.text }, {}, req.chatTrace)
+      const rest = collected.text.slice(collected._lastTextLen || 0)
+      if (rest) sseChunk(res, model, { content: rest }, {}, req.chatTrace)
       sseChunk(res, model, {}, { finish_reason: "stop", usage: collected.usage ?? undefined }, req.chatTrace)
       addBytes(req.chatTrace, "data: [DONE]\n\n")
       res.write("data: [DONE]\n\n")
@@ -440,82 +513,101 @@ async function decodeWsData(data) {
 }
 
 function waitForFreecodeTurn(socket, operationId, collected, onProgress) {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      cleanup()
-      reject(new Error("Timed out waiting for the freecode reply"))
-    }, 120_000)
+  let settleResolve = () => {}
+  let settleReject = () => {}
+  let settled = false
+  const promise = new Promise((resolve, reject) => {
+    settleResolve = resolve
+    settleReject = reject
+  })
 
-    const cleanup = () => {
-      clearTimeout(timer)
-      socket.removeEventListener("message", onMessage)
-      socket.removeEventListener("close", onClose)
-      socket.removeEventListener("error", onError)
-    }
+  const cleanup = () => {
+    clearTimeout(timer)
+    socket.removeEventListener("message", onMessage)
+    socket.removeEventListener("close", onClose)
+    socket.removeEventListener("error", onError)
+  }
+  const settle = (fn, value) => {
+    if (settled) return
+    settled = true
+    cleanup()
+    fn(value)
+  }
 
-    const onError = () => {
-      cleanup()
-      reject(new Error("freecode WebSocket disconnected"))
-    }
-    const onClose = () => {
+  const timer = setTimeout(() => {
+    settle(settleReject, new Error("Timed out waiting for the freecode reply"))
+  }, 120_000)
+
+  const onError = () => {
+    if (collected.done || collected.text) settle(settleResolve)
+    else settle(settleReject, new Error("freecode WebSocket disconnected"))
+  }
+  const onClose = () => {
+    if (collected.done || collected.text) settle(settleResolve)
+    else settle(settleReject, new Error("freecode WebSocket closed before the reply finished"))
+  }
+  let pending = Promise.resolve()
+  const finish = () => {
+    pending.then(async () => {
+      if (!collected.text) {
+        await new Promise((resolveWait) => setTimeout(resolveWait, 800))
+        await pending
+      }
       if (collected.done) return
-      cleanup()
-      if (collected.text) resolve()
-      else reject(new Error("freecode WebSocket closed before the reply finished"))
+      collected.done = true
+      settle(settleResolve)
+    }).catch(() => {})
+  }
+  const onMessage = (event) => {
+    pending = pending.then(() => handleMessage(event)).catch(() => {})
+  }
+  const handleMessage = async (event) => {
+    let parsed
+    try { parsed = JSON.parse(await decodeWsData(event.data)) } catch { return }
+    if (collected.done) return
+    if (parsed?.type === "delta" && typeof parsed.text === "string" && parsed.text) {
+      collected.text += parsed.text
+      onProgress()
     }
-    let pending = Promise.resolve()
-    const finish = () => {
-      pending.then(async () => {
-        if (!collected.text) {
-          await new Promise((resolveWait) => setTimeout(resolveWait, 800))
-          await pending
-        }
-        if (collected.done) return
-        collected.done = true
-        cleanup()
-        resolve()
-      }).catch(() => {})
-    }
-    const onMessage = (event) => {
-      pending = pending.then(() => handleMessage(event)).catch(() => {})
-    }
-    const handleMessage = async (event) => {
-      let parsed
-      try { parsed = JSON.parse(await decodeWsData(event.data)) } catch { return }
-      if (collected.done) return
-      if (parsed?.type === "messages") {
-        if (typeof parsed.reasoningDelta === "string" && parsed.reasoningDelta) {
-          collected.reasoning += parsed.reasoningDelta
-          onProgress()
-        }
-        for (const message of parsed.messages || []) {
-          if (message?.type === "assistant") {
-            const text = assistantText(message)
-            if (text) collected.text = text
-            if (message.usage) {
-              collected.usage = {
-                prompt_tokens: message.usage.input ?? 0,
-                completion_tokens: message.usage.output ?? 0,
-                total_tokens: (message.usage.input ?? 0) + (message.usage.output ?? 0),
-                prompt_tokens_details: { cached_tokens: message.usage.cacheRead ?? 0 },
-              }
+    if (parsed?.type === "messages") {
+      if (typeof parsed.reasoningDelta === "string" && parsed.reasoningDelta) {
+        collected.reasoning += parsed.reasoningDelta
+        onProgress()
+      }
+      for (const message of parsed.messages || []) {
+        if (message?.type === "assistant") {
+          const text = assistantText(message)
+          if (text) collected.text = text
+          if (message.usage) {
+            collected.usage = {
+              prompt_tokens: message.usage.input ?? 0,
+              completion_tokens: message.usage.output ?? 0,
+              total_tokens: (message.usage.input ?? 0) + (message.usage.output ?? 0),
+              prompt_tokens_details: { cached_tokens: message.usage.cacheRead ?? 0 },
             }
           }
-        }
-      }
-      if (parsed?.type === "status") {
-        const turn = parsed.status?.taskTurn
-        const busy = parsed.status?.busy
-        if (turn?.id === `msg_${operationId}` && turn?.outcome && busy === false) {
-          finish()
-        } else if (busy === false && collected.text) {
-          finish()
+          if (text) onProgress()
         }
       }
     }
+    if (parsed?.type === "status") {
+      const turn = parsed.status?.taskTurn
+      const busy = parsed.status?.busy
+      if (turn?.id === `msg_${operationId}` && turn?.outcome && busy === false) {
+        finish()
+      } else if (busy === false && collected.text) {
+        finish()
+      }
+    }
+  }
 
-    socket.addEventListener("message", onMessage)
-    socket.addEventListener("close", onClose)
-    socket.addEventListener("error", onError)
-  })
+  socket.addEventListener("message", onMessage)
+  socket.addEventListener("close", onClose)
+  socket.addEventListener("error", onError)
+
+  promise.cancel = () => {
+    collected.done = true
+    settle(settleResolve)
+  }
+  return promise
 }

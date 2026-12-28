@@ -1,121 +1,108 @@
 # WRouter
 
-Local LLM gateway. An OpenAI-compatible client (for example Kilo Code) calls
-`http://127.0.0.1:2678/v1`. WRouter forwards the request to a chatbot source
-or a custom provider and returns the response.
+WRouter is a local LLM gateway. It exposes one OpenAI-compatible API so a client such as Kilo Code can reach chatbot sessions and custom providers through a single base URL.
 
-```text
-Client (Kilo Code / dashboard)
-  │ Base URL: http://127.0.0.1:2678/v1
-  │ API key: <WROUTER_TOKEN>
-  ▼
-WRouter :2678
-  ├─ Openference adapter ──▶ chat.openference.com
-  ├─ freecode.sh adapter ──▶ auth.freecode.sh
-  ├─ Pascal adapter      ──▶ editor.pascal.app
-  └─ custom provider     ──▶ OpenAI-compatible base URL
-```
+Clients call `http://127.0.0.1:2678/v1` with `Authorization: Bearer <WROUTER_TOKEN>`. WRouter authenticates the request, routes it by Model ID, and returns an OpenAI-style JSON or SSE response.
 
-## Run
+## Features
+
+- OpenAI-compatible `GET /v1/models`, `GET /v1/me`, and `POST /v1/chat/completions`, including streaming
+- ChatBot sources: Openference and freecode.sh
+- Direct API custom providers, routed by Model ID
+- Operator dashboard for sessions, providers, model tests, and request logs
+- Local bind on `127.0.0.1:2678` by default
+
+## Requirements
+
+- Node.js 22 or newer
+- npm
+
+## Install
 
 ```cmd
+git clone https://github.com/metapler/WRouter.git
+cd WRouter
+copy .env.example .env.local
+copy chatbot-source\.env.example chatbot-source\.env.local
 cd dashboard
 npm install
 npm run build
 cd ..
-node src\index.js
 ```
 
-Or from the root: `npm start` after the dashboard is built.
+On macOS or Linux, use `cp` instead of `copy`.
 
-Dashboard: `http://127.0.0.1:2678/dashboard`  
-Sign in with the WRouter API key from `.env.local`.
+Edit the two env files before starting the gateway:
 
-Frontend development: start the backend, then run `npm run dev` in `dashboard`.
+1. `.env.local` — set `WROUTER_TOKEN` to a private gateway key.
+2. `chatbot-source/.env.local` — set `OPENFERENCE_BEARER_TOKEN` and/or `FREECODE_SESSION_TOKEN` for the chatbot sources you want to use.
 
-## Kilo Code setup
+Custom OpenAI-compatible providers can be added later from the dashboard. They are stored in `data/custom-providers.json`.
+
+## Run
+
+```cmd
+npm start
+```
+
+| Surface | URL |
+| :--- | :--- |
+| API | `http://127.0.0.1:2678/v1` |
+| Dashboard | `http://127.0.0.1:2678/dashboard` |
+| Health | `http://127.0.0.1:2678/api/health` |
+
+Sign in to the dashboard with `WROUTER_TOKEN` from `.env.local`.
+
+For dashboard development, start the backend, then run `npm run dev` in `dashboard`.
+
+## Connect Kilo Code
 
 In **VS Code → Kilo Code → Settings → Providers → Custom provider**:
 
 | Field | Value |
 | :--- | :--- |
-| Provider ID | `openference-bridge` (any value) |
 | Provider API | OpenAI Compatible |
 | Base URL | `http://127.0.0.1:2678/v1` |
 | API key | `WROUTER_TOKEN` from `.env.local` |
-| Models | auto-fetch `/v1/models` |
+| Models | Auto-fetch `/v1/models` |
 
-Kilo Code remains a VS Code client. WRouter itself runs as a standalone Node.js process.
+Any OpenAI-compatible client can use the same base URL and key.
 
-## Client endpoints
+## Routing
 
-All `/api/*` and `/v1/*` routes require `Authorization: Bearer <token>`.
+WRouter chooses an upstream from the request Model ID:
 
-| Method | Path | Description |
+| Model ID | Upstream |
+| :--- | :--- |
+| A custom provider Model ID | That provider's OpenAI-compatible API |
+| `free`, `muse-ember` | freecode.sh |
+| Any other ID, including an unknown ID | Openference, using `DeepSeek-V4.1-Flash-1214-Free` |
+
+Custom provider Model IDs must be unique. They cannot reuse a chatbot adapter Model ID.
+
+Openference uses a session bearer token against `chat.openference.com` and supports tool calls.
+
+freecode.sh uses the `__Secure-freecode.session_token` cookie. It is a workspace chat source: it does not return OpenAI `tool_calls`, and prompts longer than 16,000 characters are truncated.
+
+## Dashboard
+
+The dashboard covers Overview, ChatBot sessions, Direct API providers, Test Model, and Logs. Use it to refresh chatbot sessions, rotate the gateway key, manage custom providers, and inspect redacted request traces.
+
+## Environment
+
+| Name | File | Description |
 | :--- | :--- | :--- |
-| `GET` | `/v1/models`, `/api/models` | Adapter catalog plus custom providers |
-| `GET` | `/v1/me`, `/api/me` | Default adapter profile (Openference) |
-| `POST` | `/v1/chat/completions`, `/api/chat/completions` | Chat completions as JSON or SSE |
-| `GET` | `/api/health` | Gateway status |
-| `GET` | `/api/admin/logs` | Structured debug logs (`level`, `q`, `limit`) |
-| `POST` | `/api/admin/logs/clear` | Clear in-memory logs |
+| `WROUTER_TOKEN` | `.env.local` | Gateway bearer token |
+| `WROUTER_PORT` | `.env.local` | Default `2678` |
+| `WROUTER_HOST` | `.env.local` | Default `127.0.0.1` |
+| `WROUTER_CORS` | `.env.local` | Default `*` |
+| `OPENFERENCE_BEARER_TOKEN` | `chatbot-source/.env.local` | Openference session token |
+| `OPENFERENCE_DEFAULT_MODEL` | `chatbot-source/.env.local` | Forced Openference model |
+| `FREECODE_SESSION_TOKEN` | `chatbot-source/.env.local` | freecode.sh session cookie |
+| `FREECODE_DEFAULT_MODEL` | `chatbot-source/.env.local` | Default `muse-ember` |
+| `CUSTOM_PROVIDERS_FILE` | process env | Optional override for the custom provider file |
 
-Completion routing:
-
-1. If `model` matches a custom provider, the request goes to that provider.
-2. If `model` is `free` or `muse-ember`, the freecode.sh adapter handles it.
-3. If `model` is `kimi-k3-1-pro`, the Pascal adapter handles it with effort `low`.
-4. Otherwise the request goes to an adapter. Unknown models still go to the default Openference adapter, and the upstream model is forced to `DeepSeek-V4.1-Flash-1214-Free`.
-
-## Custom providers
-
-In the dashboard, **Provider → Direct API** accepts a name, an OpenAI-compatible base URL, an optional API key, and one or more Model IDs. Data is stored in `data/custom-providers.json`.
-
-Chatbot sources live under **Provider → ChatBot**. The catalog lists each source, and Openference, freecode.sh, and Pascal each have their own page.
-
-## Add a chatbot source
-
-1. Create an adapter folder, for example `src/adapters/example/index.js`.
-2. Export a factory that returns an object with this contract:
-   - required: `id`, `listModels()`, `chatCompletions(req, res, body, cors)`, `health()`
-   - optional: `ownsModel(modelId)`, `me()`, `usage()`, `authStatus()`, `refreshAuth()`, `clearCf()`
-3. The adapter owns its endpoints, authentication, headers, payload, parsing, streaming, and errors.
-4. Convert responses to the gateway format: an OpenAI catalog and JSON/SSE chat completions.
-5. Register the factory in `src/adapters/registry.js`.
-
-The core gateway logic does not need to change.
-
-## Structure
-
-| Path | Contents |
-| :--- | :--- |
-| `src/` | Modular backend: server, gateway, adapters, providers, admin |
-| `dashboard/` | Vite + React + shadcn dashboard |
-| `data/custom-providers.json` | Local custom providers |
-| `data/wrouter.log` | NDJSON debug log |
-| `chatbot-source/.env.local` | Openference, freecode.sh, and Pascal session tokens |
-| `.env.local` | WRouter token, host, and port |
-| `test/` | Gateway, custom provider, and admin tests |
-
-## Environment variables
-
-| Name | Description |
-| :--- | :--- |
-| `WROUTER_TOKEN` | Gateway bearer token. Legacy alias: `KILO_WEB_BRIDGE_TOKEN` |
-| `WROUTER_PORT` | Default `2678`. Legacy alias: `KILO_WEB_BRIDGE_PORT` |
-| `WROUTER_HOST` | Default `127.0.0.1`. Legacy alias: `KILO_WEB_BRIDGE_HOST` |
-| `WROUTER_CORS` | Default `*`. Legacy alias: `KILO_WEB_BRIDGE_CORS` |
-| `OPENFERENCE_BEARER_TOKEN` | Openference session token |
-| `OPENFERENCE_DEFAULT_MODEL` | Forced Openference model |
-| `FREECODE_SESSION_TOKEN` | `__Secure-freecode.session_token` cookie |
-| `FREECODE_DEFAULT_MODEL` | Default `muse-ember` when no freecode model is selected |
-| `PASCAL_COOKIE` | Full Cookie header from editor.pascal.app |
-| `PASCAL_PROJECT_ID` | Pascal editor project ID |
-| `PASCAL_DEFAULT_MODEL` | Default `kimi-k3-1-pro` |
-| `PASCAL_DEFAULT_EFFORT` | Default `low` |
-| `CUSTOM_PROVIDERS_FILE` | Override path for the custom provider file |
-
-Secrets stay in environment variables or gitignored `.env.local` files.
+Keep `.env.local`, `chatbot-source/.env.local`, and `data/custom-providers.json` private. Logs redact tokens, cookies, and API keys.
 
 ## Tests
 
@@ -123,4 +110,17 @@ Secrets stay in environment variables or gitignored `.env.local` files.
 npm test
 ```
 
-Tests use fake upstreams for streaming, `401`/`413`/`502` errors, custom provider routing, and admin endpoints.
+The suite runs gateway, custom-provider, admin, and freecode tests against fake upstreams.
+
+## Project layout
+
+| Path | Role |
+| :--- | :--- |
+| `src/index.js` | Process entry |
+| `src/app.js` | HTTP routes and request dispatch |
+| `src/gateway/router.js` | Model routing |
+| `src/adapters/` | ChatBot adapters |
+| `src/providers/` | Custom provider store and proxy |
+| `src/admin/routes.js` | Dashboard admin API |
+| `dashboard/` | Operator UI |
+| `test/` | Fake-upstream tests |

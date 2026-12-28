@@ -40,8 +40,6 @@ const bridge = await createBridge({
   port: 0,
   openferenceBaseUrl: `http://127.0.0.1:${fakeOpenference.address().port}`,
   freecodeSessionToken: "",
-  pascalCookie: "",
-  pascalProjectId: "",
   customProvidersFile: providersFile,
   log: () => {},
 })

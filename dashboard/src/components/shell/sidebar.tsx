@@ -29,7 +29,6 @@ import { chatbotProviders, isChatBotView, views, type ViewId } from "@/component
 import { sessionState } from "@/lib/session-status"
 import type { AuthStatus } from "@/lib/api"
 import type { FreecodeAuthStatus } from "@/components/freecode-panel"
-import type { PascalAuthStatus } from "@/components/pascal-panel"
 
 async function copyValue(value: string, success: string) {
   try {
@@ -139,7 +138,6 @@ export function Sidebar({
   currentKey,
   openferenceAuth,
   freecodeAuth,
-  pascalAuth,
   authPending,
   providerCount,
   errorCount,
@@ -152,7 +150,6 @@ export function Sidebar({
   currentKey: string
   openferenceAuth: AuthStatus | null
   freecodeAuth: FreecodeAuthStatus | null
-  pascalAuth: PascalAuthStatus | null
   authPending: boolean
   providerCount: number
   errorCount: number
@@ -165,9 +162,8 @@ export function Sidebar({
   const LogsIcon = views.find((item) => item.id === "logs")!.icon
   const openferenceState = sessionState(openferenceAuth, authPending)
   const freecodeState = sessionState(freecodeAuth, authPending)
-  const pascalState = sessionState(pascalAuth, authPending)
-  const readyCount = Number(openferenceState === "valid") + Number(freecodeState === "valid") + Number(pascalState === "valid")
-  const checking = openferenceState === "checking" || freecodeState === "checking" || pascalState === "checking"
+  const readyCount = Number(openferenceState === "valid") + Number(freecodeState === "valid")
+  const checking = openferenceState === "checking" || freecodeState === "checking"
 
   return (
     <GelatinSidebar collapsible="icon">
@@ -221,7 +217,7 @@ export function Sidebar({
                 <SidebarBranchContent>
                   {chatbotProviders.map((provider) => {
                     const Icon = provider.icon
-                    const state = provider.id === "openference" ? openferenceState : provider.id === "freecode" ? freecodeState : pascalState
+                    const state = provider.id === "openference" ? openferenceState : freecodeState
                     const label = state === "valid" ? "Valid" : state === "checking" ? "Checking" : "Check"
                     return (
                       <SidebarMenuSubItem key={provider.id}>

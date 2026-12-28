@@ -1,4 +1,4 @@
-export type OperatorAction = "openference" | "freecode" | "pascal" | "logs" | "signin"
+export type OperatorAction = "openference" | "freecode" | "logs" | "signin"
 
 export type ExplainedError = {
   summary: string
@@ -61,9 +61,6 @@ function nextStep(status: number, message: string, code: string): Pick<Explained
   }
   if (code === "freecode_not_configured" || text.includes("freecode")) {
     return { next: "Open freecode.sh, paste a new session cookie, then click Test and save session.", action: "freecode" }
-  }
-  if (code === "pascal_not_configured" || text.includes("pascal")) {
-    return { next: "Open Pascal, paste a new session cookie and project ID, then click Test and save session.", action: "pascal" }
   }
   if (status === 404 || text.includes("model")) {
     return { next: "Choose a model from the catalog, or add that Model ID on Direct API.", action: "logs" }

@@ -140,12 +140,7 @@ export function QuickTestPanel({
                       Open freecode.sh
                     </Button>
                   ) : null}
-                  {failure.action === "pascal" ? (
-                    <Button variant="outline" size="sm" onClick={() => onOpen("pascal")}>
-                      Open Pascal
-                    </Button>
-                  ) : null}
-                  {failure.action === "logs" || failure.action === "openference" || failure.action === "freecode" || failure.action === "pascal" ? (
+                  {failure.action === "logs" || failure.action === "openference" || failure.action === "freecode" ? (
                     <Button variant="outline" size="sm" onClick={() => onOpen("logs")}>
                       Open Logs
                     </Button>

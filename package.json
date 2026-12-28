@@ -7,7 +7,7 @@
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",
-    "test": "node test/gateway.mjs && node test/custom-providers.mjs && node test/admin.mjs && node test/freecode.mjs && node test/pascal.mjs",
+    "test": "node test/gateway.mjs && node test/custom-providers.mjs && node test/admin.mjs && node test/freecode.mjs",
     "build": "npm --prefix dashboard run build"
   },
   "engines": {

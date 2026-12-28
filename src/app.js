@@ -73,10 +73,6 @@ export class WRouterApp {
         const item = this.registry.adapters.find((adapter) => adapter.id === "freecode")
         return item ? item.health() : { configured: false }
       })(),
-      pascal: (() => {
-        const item = this.registry.adapters.find((adapter) => adapter.id === "pascal")
-        return item ? item.health() : { configured: false }
-      })(),
       adapters: this.registry.adapters.map((item) => ({ id: item.id, ...item.health() })),
       customProviders: {
         count: this.customProviders.providers.length,

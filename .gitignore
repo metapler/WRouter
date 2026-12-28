@@ -1,4 +1,4 @@
-# Kredensial & data lokal sensitif
+# Credentials and local secrets
 .env
 .env.local
 .env.*.local
@@ -8,13 +8,22 @@
 data/custom-providers.json
 kilo-web-bridge/custom-providers.json
 
-# Dependensi & build
+# Local product notes, helper scripts, and capture artefacts
+PRODUCT.md
+scripts/
+artefact/
+
+# Scraped chatbot frontend assets and HAR samples.
+# Keep chatbot-source/.env.example and helper clients in the repository.
+chatbot-source/extracted/
+
+# Dependencies and build output
 node_modules/
 dist/
 out/
 *.log
 
-# Cache OS/editor
+# OS and editor cache
 .DS_Store
 Thumbs.db
 .vscode/

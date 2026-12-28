@@ -2,27 +2,23 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { chatbotProviders, type ChatBotProviderId } from "@/components/shell/nav"
 import type { FreecodeAuthStatus } from "@/components/freecode-panel"
-import type { PascalAuthStatus } from "@/components/pascal-panel"
 import type { AuthStatus } from "@/lib/api"
 import { sessionBadge, sessionState } from "@/lib/session-status"
 
 export function ChatBotCatalog({
   openferenceAuth,
   freecodeAuth,
-  pascalAuth,
   authPending,
   onOpen,
 }: {
   openferenceAuth: AuthStatus | null
   freecodeAuth: FreecodeAuthStatus | null
-  pascalAuth: PascalAuthStatus | null
   authPending: boolean
   onOpen: (id: ChatBotProviderId) => void
 }) {
   const status = {
     openference: sessionState(openferenceAuth, authPending),
     freecode: sessionState(freecodeAuth, authPending),
-    pascal: sessionState(pascalAuth, authPending),
   }
 
   return (

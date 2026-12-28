@@ -1,7 +1,6 @@
 import { assertAdapter } from "./contract.js"
 import { createFreecodeAdapter } from "./freecode/index.js"
 import { createOpenferenceAdapter } from "./openference/index.js"
-import { createPascalAdapter } from "./pascal/index.js"
 
 /**
  * Daftarkan adapter di sini. Menambah sumber baru cukup membuat modul
@@ -11,7 +10,6 @@ export function createAdapterRegistry(config) {
   const adapters = [
     createOpenferenceAdapter(config),
     createFreecodeAdapter(config),
-    createPascalAdapter(config),
   ].map(assertAdapter)
 
   return {

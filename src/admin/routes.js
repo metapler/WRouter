@@ -88,21 +88,6 @@ export async function handleAdmin(app, req, res, url, cors) {
       }, cors)
     }
   }
-  const pascal = app.registry.adapters.find((item) => item.id === "pascal")
-  if (pascal && req.method === "GET" && url.pathname === "/api/admin/pascal/auth") {
-    return sendJson(res, 200, await pascal.authStatus(), cors)
-  }
-  if (pascal && req.method === "POST" && url.pathname === "/api/admin/pascal/auth/refresh") {
-    const body = await readBody(req)
-    try {
-      return sendJson(res, 200, await pascal.refreshAuth(body), cors)
-    } catch (err) {
-      return sendJson(res, err.status ?? 401, {
-        error: err.code ?? "auth_invalid",
-        message: err.message,
-      }, cors)
-    }
-  }
   if (req.method === "GET" && url.pathname === "/api/admin/logs") {
     const logs = app.logger?.list({
       level: url.searchParams.get("level") || "",
