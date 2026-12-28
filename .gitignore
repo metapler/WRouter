@@ -5,6 +5,10 @@
 *.cookie
 *.cf_clearance
 *.har
+.cursor/
+.impeccable/
+dashboard/.impeccable/
+dashboard/.verify-shots/
 data/custom-providers.json
 kilo-web-bridge/custom-providers.json
 
@@ -12,6 +16,8 @@ kilo-web-bridge/custom-providers.json
 PRODUCT.md
 scripts/
 artefact/
+HOSTING.md
+extract_har.py
 
 # Scraped chatbot frontend assets and HAR samples.
 # Keep chatbot-source/.env.example and helper clients in the repository.
