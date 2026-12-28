@@ -11,6 +11,7 @@ Clients call `http://127.0.0.1:2678/v1` with `Authorization: Bearer <WROUTER_TOK
 - Direct API custom providers, routed by Model ID
 - Operator dashboard for sessions, providers, model tests, and request logs
 - Local bind on `127.0.0.1:2678` by default
+- Optional VPS hosting behind Nginx, including aaPanel
 
 ## Requirements
 
@@ -68,6 +69,8 @@ In **VS Code → Kilo Code → Settings → Providers → Custom provider**:
 
 Any OpenAI-compatible client can use the same base URL and key.
 
+For a hosted install, use the public HTTPS URL instead of localhost. See [HOSTING.md](HOSTING.md) for aaPanel setup on `wrouter.rains.my.id`.
+
 ## Routing
 
 WRouter chooses an upstream from the request Model ID:
@@ -123,4 +126,6 @@ The suite runs gateway, custom-provider, admin, and freecode tests against fake 
 | `src/providers/` | Custom provider store and proxy |
 | `src/admin/routes.js` | Dashboard admin API |
 | `dashboard/` | Operator UI |
+| `deploy/` | PM2 and Nginx samples for VPS hosting |
+| `HOSTING.md` | aaPanel hosting guide |
 | `test/` | Fake-upstream tests |

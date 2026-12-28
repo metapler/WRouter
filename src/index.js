@@ -1,3 +1,4 @@
+import fs from "node:fs"
 import path from "node:path"
 import { loadConfig } from "./config.js"
 import { WRouterApp } from "./app.js"
@@ -7,6 +8,7 @@ import { createLogger, loggerSink } from "./util/logger.js"
 export async function createBridge(overrides = {}) {
   const testSink = typeof overrides.log === "function" && String(overrides.log).replace(/\s+/g, "") === "()=>{}"
   const sink = overrides.log ?? ((...args) => console.log(...args))
+  fs.mkdirSync(path.join(ROOT, "data"), { recursive: true })
   const logger = overrides.logger ?? createLogger({
     file: overrides.logFile ?? (testSink ? null : path.join(ROOT, "data", "wrouter.log")),
     sink: testSink ? null : sink,

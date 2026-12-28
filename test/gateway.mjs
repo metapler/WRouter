@@ -71,6 +71,9 @@ try {
   let r = await fetch(`${base}/`)
   assert(r.status === 200 && (await r.text()).includes("WRouter is running"), "GET / -> WRouter is running")
 
+  r = await fetch(`${base}/health`)
+  assert(r.status === 200 && (await r.json()).status === "ok", "GET /health tanpa token -> ok")
+
   r = await fetch(`${base}/api/health`)
   assert(r.status === 401, "tanpa token -> 401")
 

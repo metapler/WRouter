@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label"
 import { CopyButton } from "@/components/copy-button"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { api, setToken } from "@/lib/api"
+import { bridgeBaseUrl } from "@/lib/gateway"
 
 const KEY_PREFIX = "wrouter-"
 
@@ -117,7 +118,7 @@ export function ApiKeyPanel({
           <CardHeader>
             <CardTitle>WRouter API key</CardTitle>
             <CardDescription>
-              Used by Kilo Code as the custom provider API key at http://127.0.0.1:2678/v1.
+              Used by Kilo Code as the custom provider API key at {bridgeBaseUrl()}.
             </CardDescription>
           </CardHeader>
           <CardContent>{body}</CardContent>

@@ -91,7 +91,7 @@ export class WRouterApp {
     const started = Date.now()
     const reqId = crypto.randomUUID().slice(0, 8)
     const isChat = req.method === "POST" && (url.pathname === "/api/chat/completions" || url.pathname === "/v1/chat/completions")
-    const skipAccessLog = url.pathname.startsWith("/dashboard") || url.pathname === "/api/admin/logs"
+    const skipAccessLog = url.pathname.startsWith("/dashboard") || url.pathname === "/api/admin/logs" || url.pathname === "/health"
     req.reqId = reqId
     req.logger = this.logger
     res.on("finish", () => {
@@ -136,6 +136,9 @@ export class WRouterApp {
       if (url.pathname === "/" || url.pathname === "/index.html") {
         res.writeHead(200, { "content-type": "text/plain; charset=utf-8", ...cors })
         return res.end("WRouter is running. Dashboard: /dashboard | API: /api/health")
+      }
+      if (req.method === "GET" && url.pathname === "/health") {
+        return sendJson(res, 200, { status: "ok" }, cors)
       }
       if (url.pathname === "/dashboard" || url.pathname.startsWith("/dashboard/")) {
         return serveDashboard(req, res, url, cors)

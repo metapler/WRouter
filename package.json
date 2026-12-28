@@ -8,7 +8,8 @@
   "scripts": {
     "start": "node src/index.js",
     "test": "node test/gateway.mjs && node test/custom-providers.mjs && node test/admin.mjs && node test/freecode.mjs",
-    "build": "npm --prefix dashboard run build"
+    "build": "npm --prefix dashboard run build",
+    "setup": "npm install --prefix dashboard && npm run build"
   },
   "engines": {
     "node": ">=22"
